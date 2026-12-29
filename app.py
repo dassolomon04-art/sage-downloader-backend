@@ -56,8 +56,9 @@ def run_download(url, fmt, quality):
            "--max-filesize", "100M", "--socket-timeout", "30",
            "--retries", "2", "-o", out]
     if fmt == "mp3":
-        q = quality if quality in MP3_QUALITIES else "320"
-        cmd += ["-x", "--audio-format", "mp3", "--audio-quality", q + "K"]
+        # Download audio (or best) then convert with ffmpeg directly:
+        # yt-dlp postprocessing ffprobe probe fails on some hosts.
+        cmd += ["-f", "bestaudio[ext=m4a]/bestaudio/best"]
     else:
         # Prefer H.264 (avc1) + AAC so iPhones play it; fall back to any best.
         if quality in MP4_QUALITIES and quality != "best":
@@ -86,6 +87,17 @@ def run_download(url, fmt, quality):
                                "(platform blocked it). Check the link is public and try again.")
         raise RuntimeError(f"Could not download this link. {detail}")
     path = max(files, key=os.path.getsize)
+    if fmt == "mp3":
+        q = quality if quality in MP3_QUALITIES else "320"
+        mp3 = os.path.splitext(path)[0] + ".mp3"
+        conv = subprocess.run(["ffmpeg", "-y", "-i", path, "-vn",
+                               "-codec:a", "libmp3lame", "-b:a", q + "k", mp3],
+                              capture_output=True, text=True, timeout=180)
+        if conv.returncode != 0 or not os.path.exists(mp3):
+            shutil.rmtree(job, ignore_errors=True)
+            raise RuntimeError("Audio conversion failed. Try again.")
+        os.remove(path)
+        path = mp3
     return path, os.path.basename(path)
 
 
