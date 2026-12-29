@@ -89,10 +89,14 @@ def run_download(url, fmt, quality):
     path = max(files, key=os.path.getsize)
     if fmt == "mp3":
         q = quality if quality in MP3_QUALITIES else "320"
-        mp3 = os.path.splitext(path)[0] + ".mp3"
-        conv = subprocess.run(["ffmpeg", "-y", "-i", path, "-vn",
-                               "-codec:a", "libmp3lame", "-b:a", q + "k", mp3],
-                              capture_output=True, text=True, timeout=180)
+        mp3 = os.path.splitext(path)[0] + "_audio.mp3"
+        conv = None
+        for codec in ("libmp3lame", "mp3"):
+            conv = subprocess.run(["ffmpeg", "-y", "-i", path, "-vn",
+                                   "-codec:a", codec, "-b:a", q + "k", mp3],
+                                  capture_output=True, text=True, timeout=180)
+            if conv.returncode == 0 and os.path.exists(mp3):
+                break
         if conv.returncode != 0 or not os.path.exists(mp3):
             shutil.rmtree(job, ignore_errors=True)
             raise RuntimeError("Audio conversion failed. Try again.")
