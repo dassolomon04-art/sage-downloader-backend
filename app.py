@@ -87,6 +87,31 @@ def run_download(url, fmt, quality):
                                "(platform blocked it). Check the link is public and try again.")
         raise RuntimeError(f"Could not download this link. {detail}")
     path = max(files, key=os.path.getsize)
+    if fmt == "mp4":
+        # iPhones cannot play VP9-in-MP4 (audio only, no picture).
+        # Instagram often serves VP9, so transcode anything that is not
+        # H.264/HEVC to H.264 + AAC, which iPhone Safari/Photos play.
+        codec = ""
+        try:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                 "-show_entries", "stream=codec_name", "-of", "csv=p=0", path],
+                capture_output=True, text=True, timeout=30)
+            codec = (probe.stdout or "").strip().splitlines()[0].strip().lower() if probe.stdout.strip() else ""
+        except Exception:
+            codec = ""
+        if codec not in ("h264", "hevc"):
+            fixed = os.path.splitext(path)[0] + "_iphone.mp4"
+            conv = subprocess.run(
+                ["ffmpeg", "-y", "-i", path, "-c:v", "libx264",
+                 "-preset", "superfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", fixed],
+                capture_output=True, text=True, timeout=600)
+            if conv.returncode != 0 or not os.path.exists(fixed):
+                shutil.rmtree(job, ignore_errors=True)
+                raise RuntimeError("Video conversion failed. Try again.")
+            os.remove(path)
+            path = fixed
     if fmt == "mp3":
         q = quality if quality in MP3_QUALITIES else "320"
         mp3 = os.path.splitext(path)[0] + "_audio.mp3"
